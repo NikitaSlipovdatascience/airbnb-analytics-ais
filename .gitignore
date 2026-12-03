@@ -1,0 +1,6 @@
+.venv/
+.env
+data/*.csv
+data/*.cbm
+__pycache__/
+
