@@ -1,0 +1,133 @@
+import os
+import pandas as pd
+import psycopg2
+from dotenv import load_dotenv
+
+load_dotenv()
+
+class AirbnbRepository:
+    """Класс для работы с базой данных PostgreSQL (CRUD, история операций и аналитика)."""
+
+    def __init__(self):
+        self.conn_params = dict(
+            host=os.getenv("DB_HOST", "localhost"),
+            port=os.getenv("DB_PORT", "5432"),
+            dbname=os.getenv("DB_NAME", "airbnb_ais"),
+            user=os.getenv("DB_USER", "postgres"),
+            password=os.getenv("DB_PASSWORD", "postgres")
+        )
+
+    def _get_conn(self):
+        return psycopg2.connect(**self.conn_params)
+
+    def get_districts(self) -> list[str]:
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT neighbourhood_group FROM neighborhoods ORDER BY 1")
+            return [r[0] for r in cur.fetchall()]
+
+    def get_property_types(self) -> list[str]:
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT type_name FROM property_types ORDER BY 1")
+            return [r[0] for r in cur.fetchall()]
+
+    def search_listings(self, district: str = None, room_type: str = None, max_price: float = None, limit: int = 200) -> pd.DataFrame:
+        query = """
+            SELECT 
+                l.listing_id, l.name, n.neighbourhood_group AS district, 
+                n.neighbourhood_name AS neighborhood, pt.type_name AS room_type,
+                l.price, l.minimum_nights, l.number_of_reviews, 
+                l.reviews_per_month, l.latitude, l.longitude, h.host_name
+            FROM listings l
+            JOIN neighborhoods n ON l.neighborhood_id = n.neighborhood_id
+            JOIN property_types pt ON l.type_id = pt.type_id
+            JOIN hosts h ON l.host_id = h.host_id
+            WHERE 1=1
+        """
+        params = []
+        if district and district != "Все":
+            query += " AND n.neighbourhood_group = %s"
+            params.append(district)
+        if room_type and room_type != "Все":
+            query += " AND pt.type_name = %s"
+            params.append(room_type)
+        if max_price is not None:
+            query += " AND l.price <= %s"
+            params.append(max_price)
+
+        query += " ORDER BY l.number_of_reviews DESC LIMIT %s"
+        params.append(limit)
+
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=params)
+
+    def add_listing(self, listing_id: int, name: str, host_id: int, district: str, neighborhood: str, room_type: str, price: float, min_nights: int):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("INSERT INTO hosts (host_id, host_name) VALUES (%s, %s) ON CONFLICT DO NOTHING", (host_id, f"Host_{host_id}"))
+            cur.execute(
+                "INSERT INTO neighborhoods (neighbourhood_name, neighbourhood_group) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (neighborhood, district)
+            )
+            cur.execute("SELECT neighborhood_id FROM neighborhoods WHERE neighbourhood_name = %s AND neighbourhood_group = %s", (neighborhood, district))
+            n_id = cur.fetchone()[0]
+
+            cur.execute("SELECT type_id FROM property_types WHERE type_name = %s", (room_type,))
+            t_id = cur.fetchone()[0]
+
+            cur.execute(
+                """INSERT INTO listings (listing_id, name, host_id, neighborhood_id, type_id, latitude, longitude, price, minimum_nights)
+                   VALUES (%s, %s, %s, %s, %s, 40.7500, -73.9800, %s, %s)""",
+                (listing_id, name, host_id, n_id, t_id, price, min_nights)
+            )
+            conn.commit()
+
+    def update_listing_price(self, listing_id: int, new_price: float):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("UPDATE listings SET price = %s WHERE listing_id = %s", (new_price, listing_id))
+            conn.commit()
+
+    def delete_listing(self, listing_id: int):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM listings WHERE listing_id = %s", (listing_id,))
+            conn.commit()
+
+    def create_booking(self, listing_id: int, guest_id: int, check_in: str, check_out: str, total_price: float):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO bookings (listing_id, guest_id, check_in, check_out, total_price, status)
+                   VALUES (%s, %s, %s, %s, %s, 'Confirmed')""",
+                (listing_id, guest_id, check_in, check_out, total_price)
+            )
+            conn.commit()
+
+    def update_booking_status(self, booking_id: int, new_status: str):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute("UPDATE bookings SET status = %s WHERE booking_id = %s", (new_status, booking_id))
+            conn.commit()
+
+    def get_booking_history(self, limit: int = 100) -> pd.DataFrame:
+        query = """
+            SELECT 
+                bh.history_id, bh.booking_id, l.name AS listing_name, 
+                g.full_name AS guest_name, bh.old_status, bh.new_status, 
+                bh.changed_at, bh.comment
+            FROM booking_history bh
+            JOIN bookings b ON bh.booking_id = b.booking_id
+            JOIN listings l ON b.listing_id = l.listing_id
+            JOIN guests g ON b.guest_id = g.guest_id
+            ORDER BY bh.changed_at DESC, bh.history_id DESC
+            LIMIT %s
+        """
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=[limit])
+
+    def get_district_kpi(self) -> pd.DataFrame:
+        with open("db/analytics.sql", "r", encoding="utf-8") as f:
+            sql_blocks = f.read().split(";")
+        with self._get_conn() as conn:
+            return pd.read_sql_query(sql_blocks[0], conn)
+
+    def get_monthly_dynamics(self) -> pd.DataFrame:
+        with open("db/analytics.sql", "r", encoding="utf-8") as f:
+            sql_blocks = f.read().split(";")
+        with self._get_conn() as conn:
+            return pd.read_sql_query(sql_blocks[2], conn)
