@@ -6,8 +6,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class AirbnbRepository:
-    """Класс для работы с базой данных PostgreSQL (CRUD, история операций и аналитика)."""
-
     def __init__(self):
         self.conn_params = dict(
             host=os.getenv("DB_HOST", "localhost"),
@@ -20,17 +18,17 @@ class AirbnbRepository:
     def _get_conn(self):
         return psycopg2.connect(**self.conn_params)
 
-    def get_districts(self) -> list[str]:
+    def get_districts(self):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT DISTINCT neighbourhood_group FROM neighborhoods ORDER BY 1")
             return [r[0] for r in cur.fetchall()]
 
-    def get_property_types(self) -> list[str]:
+    def get_property_types(self):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT type_name FROM property_types ORDER BY 1")
             return [r[0] for r in cur.fetchall()]
 
-    def search_listings(self, district: str = None, room_type: str = None, max_price: float = None, limit: int = 200) -> pd.DataFrame:
+    def search_listings(self, district=None, room_type=None, max_price=None, limit=200):
         query = """
             SELECT 
                 l.listing_id, l.name, n.neighbourhood_group AS district, 
@@ -60,7 +58,7 @@ class AirbnbRepository:
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=params)
 
-    def add_listing(self, listing_id: int, name: str, host_id: int, district: str, neighborhood: str, room_type: str, price: float, min_nights: int):
+    def add_listing(self, listing_id, name, host_id, district, neighborhood, room_type, price, min_nights):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("INSERT INTO hosts (host_id, host_name) VALUES (%s, %s) ON CONFLICT DO NOTHING", (host_id, f"Host_{host_id}"))
             cur.execute(
@@ -80,17 +78,17 @@ class AirbnbRepository:
             )
             conn.commit()
 
-    def update_listing_price(self, listing_id: int, new_price: float):
+    def update_listing_price(self, listing_id, new_price):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("UPDATE listings SET price = %s WHERE listing_id = %s", (new_price, listing_id))
             conn.commit()
 
-    def delete_listing(self, listing_id: int):
+    def delete_listing(self, listing_id):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("DELETE FROM listings WHERE listing_id = %s", (listing_id,))
             conn.commit()
 
-    def create_booking(self, listing_id: int, guest_id: int, check_in: str, check_out: str, total_price: float):
+    def create_booking(self, listing_id, guest_id, check_in, check_out, total_price):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 """INSERT INTO bookings (listing_id, guest_id, check_in, check_out, total_price, status)
@@ -99,12 +97,12 @@ class AirbnbRepository:
             )
             conn.commit()
 
-    def update_booking_status(self, booking_id: int, new_status: str):
+    def update_booking_status(self, booking_id, new_status):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("UPDATE bookings SET status = %s WHERE booking_id = %s", (new_status, booking_id))
             conn.commit()
 
-    def get_booking_history(self, limit: int = 100) -> pd.DataFrame:
+    def get_booking_history(self, limit=100):
         query = """
             SELECT 
                 bh.history_id, bh.booking_id, l.name AS listing_name, 
@@ -120,13 +118,13 @@ class AirbnbRepository:
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=[limit])
 
-    def get_district_kpi(self) -> pd.DataFrame:
+    def get_district_kpi(self):
         with open("db/analytics.sql", "r", encoding="utf-8") as f:
             sql_blocks = f.read().split(";")
         with self._get_conn() as conn:
             return pd.read_sql_query(sql_blocks[0], conn)
 
-    def get_monthly_dynamics(self) -> pd.DataFrame:
+    def get_monthly_dynamics(self):
         with open("db/analytics.sql", "r", encoding="utf-8") as f:
             sql_blocks = f.read().split(";")
         with self._get_conn() as conn:
