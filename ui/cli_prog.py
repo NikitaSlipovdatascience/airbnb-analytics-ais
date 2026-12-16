@@ -6,6 +6,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from db.repository import AirbnbRepository
 from core.models import create_property_from_row
 from core.algorithms import CatalogManager
+from core.applications import Application, ApplicationFile, Flat
 from ml.predictor import PriceEstimator
 
 def load_catalog(repo, limit=500):
@@ -30,9 +31,44 @@ def benchmark_sorting(manager):
         _, elapsed_ms = CatalogManager.insertion_sort(subset, key="base_price")
         print(f"Элементов: {size:<5} | Время: {elapsed_ms:>10.4f} мс")
 
+def input_flat(title):
+    print(title)
+    district = input("  Район: ").strip()
+    floor = int(input("  Этаж: "))
+    area = float(input("  Площадь, м2: ").replace(",", "."))
+    rooms = int(input("  Комнат: "))
+    return Flat(district, floor, area, rooms)
+
+def print_applications(items):
+    if not items:
+        print("Картотека пуста")
+    for number, application in enumerate(items, 1):
+        print(f"{number}. {application}")
+
+def add_application(applications):
+    try:
+        current = input_flat("Имеющаяся квартира")
+        wanted = input_flat("Требуемая квартира")
+    except ValueError as error:
+        print(f"Ошибка ввода: {error}")
+        return
+    found = applications.submit(Application(current, wanted))
+    if found:
+        print("Найден подходящий вариант, карточка удалена из картотеки:")
+        print(found)
+    else:
+        print("Подходящего варианта нет, заявка добавлена в картотеку")
+
+def sort_applications(applications):
+    print("Поле: 1 - Район, 2 - Этаж, 3 - Площадь, 4 - Комнаты")
+    key_map = {"1": "district", "2": "floor", "3": "area", "4": "rooms"}
+    key = key_map.get(input("Выбор: ").strip(), "area")
+    print_applications(applications.sorted_by(key))
+
 def main():
     repo = AirbnbRepository()
     estimator = PriceEstimator()
+    applications = ApplicationFile()
     print("Загрузка данных в каталог...")
     manager = load_catalog(repo, limit=2000)
     print(f"Загружено объектов: {len(manager.items)}")
@@ -44,6 +80,9 @@ def main():
         print("3. Расчет итоговой стоимости проживания (полиморфизм)")
         print("4. Оценка рыночной цены объекта (CatBoost)")
         print("5. Замер скорости сортировки на разных объемах")
+        print("6. Подать заявку на квартиру")
+        print("7. Сортировка заявок")
+        print("8. Вся картотека заявок")
         print("0. Выход")
 
         choice = input("Выберите действие: ").strip()
@@ -96,6 +135,15 @@ def main():
 
         elif choice == "5":
             benchmark_sorting(manager)
+
+        elif choice == "6":
+            add_application(applications)
+
+        elif choice == "7":
+            sort_applications(applications)
+
+        elif choice == "8":
+            print_applications(applications.items)
 
         elif choice == "0":
             break
