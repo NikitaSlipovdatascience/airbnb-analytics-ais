@@ -91,6 +91,14 @@ class AirbnbRepository:
     def create_booking(self, listing_id, guest_id, check_in, check_out, total_price):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute(
+                """SELECT 1 FROM bookings
+                   WHERE listing_id = %s AND status <> 'Cancelled'
+                   AND check_in < %s AND check_out > %s""",
+                (listing_id, check_out, check_in)
+            )
+            if cur.fetchone():
+                raise ValueError("Объект уже забронирован на эти даты")
+            cur.execute(
                 """INSERT INTO bookings (listing_id, guest_id, check_in, check_out, total_price, status)
                    VALUES (%s, %s, %s, %s, %s, 'Confirmed')""",
                 (listing_id, guest_id, check_in, check_out, total_price)
