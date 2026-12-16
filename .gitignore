@@ -3,4 +3,4 @@
 data/*.csv
 data/*.cbm
 __pycache__/
-
+notebooks/catboost_info*/
