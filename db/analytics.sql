@@ -8,6 +8,7 @@ WITH district_stats AS (
     FROM neighborhoods n
     JOIN listings l ON n.neighborhood_id = l.neighborhood_id
     LEFT JOIN bookings b ON l.listing_id = b.listing_id
+        AND b.check_in >= DATE '2026-01-01' AND b.check_in < DATE '2027-01-01'
     GROUP BY n.neighbourhood_group
 )
 SELECT 
@@ -15,11 +16,8 @@ SELECT
     total_listings,
     successful_bookings,
     total_revenue,
-    -- ADR (Average Daily Rate): средняя цена за одну забронированную ночь
     ROUND(total_revenue / NULLIF(booked_nights, 0), 2) AS adr,
-    -- RevPAR (Revenue Per Available Room): выручка на один доступный объект
-    ROUND(total_revenue / NULLIF(total_listings, 0), 2) AS revpar,
-    -- Доля округа в общей выручке города (оконная функция)
+    ROUND(total_revenue / NULLIF(total_listings * 365, 0), 2) AS revpar,
     ROUND(total_revenue * 100.0 / NULLIF(SUM(total_revenue) OVER (), 0), 2) AS revenue_share_pct
 FROM district_stats
 ORDER BY total_revenue DESC;
