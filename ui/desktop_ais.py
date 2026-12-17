@@ -32,12 +32,14 @@ class DesktopApp(ctk.CTk):
         style.theme_use("clam")
         style.configure("Treeview", rowheight=26)
 
-        tabs = ctk.CTkTabview(self)
+        self.tabs = tabs = ctk.CTkTabview(self)
         tabs.pack(fill="both", expand=True, padx=10, pady=10)
         self.build_catalog(tabs.add("Каталог и бронирование"))
         self.build_crud(tabs.add("Объекты"))
+        self.build_guests(tabs.add("Гости"))
         self.build_history(tabs.add("Журнал операций"))
         self.build_analytics(tabs.add("Аналитика"))
+        self.load_guests()
 
         self.load_catalog()
         self.load_history()
@@ -162,6 +164,46 @@ class DesktopApp(ctk.CTk):
         self.load_history()
         self.load_analytics()
         messagebox.showinfo("Готово", "Бронирование создано")
+
+    def build_guests(self, tab):
+        top = self.make_row(tab)
+        self.g_search = self.make_entry(top, "Фамилия", 220)
+        self.g_search.bind("<KeyRelease>", lambda event: self.load_guests())
+        self.make_button(top, "Выбрать для брони", self.choose_guest)
+
+        form = self.make_row(tab)
+        self.g_name = self.make_entry(form, "Имя Фамилия", 220)
+        self.g_email = self.make_entry(form, "Email", 220)
+        self.g_phone = self.make_entry(form, "Телефон", 160)
+        self.make_button(form, "Добавить гостя", self.add_guest)
+
+        self.guests = self.make_table(tab, {
+            "id": ("ID", 80), "name": ("Гость", 260),
+            "email": ("Email", 260), "phone": ("Телефон", 200),
+        })
+
+    def load_guests(self):
+        df = self.repo.find_guests(self.g_search.get().strip())
+        self.fill_table(self.guests, df.values.tolist())
+
+    def choose_guest(self):
+        selected = self.guests.selection()
+        if not selected:
+            raise ValueError("Сначала выберите гостя в таблице")
+        self.b_guest.delete(0, "end")
+        self.b_guest.insert(0, self.guests.item(selected[0])["values"][0])
+        self.tabs.set("Каталог и бронирование")
+
+    def add_guest(self):
+        name = self.g_name.get().strip()
+        email = self.g_email.get().strip()
+        if len(name.split()) < 2 or "@" not in email:
+            raise ValueError("Укажите имя и фамилию через пробел и корректный email")
+        guest_id = self.repo.add_guest(name, email, self.g_phone.get().strip())
+        self.g_search.delete(0, "end")
+        self.g_search.insert(0, name.split()[1])
+        self.load_guests()
+        messagebox.showinfo("Готово", f"Гость добавлен, ID {guest_id}")
 
     def build_crud(self, tab):
         first = self.make_row(tab)

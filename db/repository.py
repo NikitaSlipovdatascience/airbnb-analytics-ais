@@ -58,6 +58,25 @@ class AirbnbRepository:
         with self._get_conn() as conn:
             return pd.read_sql_query(query, conn, params=params)
 
+    def find_guests(self, last_name="", limit=100):
+        query = """
+            SELECT guest_id, full_name, email, phone
+            FROM guests
+            WHERE SPLIT_PART(full_name, ' ', 2) ILIKE %s
+            ORDER BY SPLIT_PART(full_name, ' ', 2), full_name
+            LIMIT %s
+        """
+        with self._get_conn() as conn:
+            return pd.read_sql_query(query, conn, params=[last_name + "%", limit])
+
+    def add_guest(self, full_name, email, phone):
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO guests (full_name, email, phone) VALUES (%s, %s, %s) RETURNING guest_id",
+                (full_name, email, phone)
+            )
+            return cur.fetchone()[0]
+
     def add_listing(self, listing_id, name, host_id, district, neighborhood, room_type, price, min_nights):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("INSERT INTO hosts (host_id, host_name) VALUES (%s, %s) ON CONFLICT DO NOTHING", (host_id, f"Host_{host_id}"))
