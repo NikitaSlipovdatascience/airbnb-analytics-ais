@@ -20,7 +20,7 @@ class AirbnbRepository:
 
     def get_districts(self):
         with self._get_conn() as conn, conn.cursor() as cur:
-            cur.execute("SELECT DISTINCT neighbourhood_group FROM neighborhoods ORDER BY 1")
+            cur.execute("SELECT district_name FROM districts ORDER BY 1")
             return [r[0] for r in cur.fetchall()]
 
     def get_property_types(self):
@@ -31,19 +31,20 @@ class AirbnbRepository:
     def search_listings(self, district=None, room_type=None, max_price=None, limit=200):
         query = """
             SELECT 
-                l.listing_id, l.name, n.neighbourhood_group AS district, 
+                l.listing_id, l.name, d.district_name AS district, 
                 n.neighbourhood_name AS neighborhood, pt.type_name AS room_type,
                 l.price, l.minimum_nights, l.number_of_reviews, 
                 l.reviews_per_month, l.latitude, l.longitude, h.host_name
             FROM listings l
             JOIN neighborhoods n ON l.neighborhood_id = n.neighborhood_id
+            JOIN districts d ON n.district_id = d.district_id
             JOIN property_types pt ON l.type_id = pt.type_id
             JOIN hosts h ON l.host_id = h.host_id
             WHERE 1=1
         """
         params = []
         if district and district != "Все":
-            query += " AND n.neighbourhood_group = %s"
+            query += " AND d.district_name = %s"
             params.append(district)
         if room_type and room_type != "Все":
             query += " AND pt.type_name = %s"
@@ -80,12 +81,16 @@ class AirbnbRepository:
     def add_listing(self, listing_id, name, host_id, district, neighborhood, room_type, price, min_nights):
         with self._get_conn() as conn, conn.cursor() as cur:
             cur.execute("INSERT INTO hosts (host_id, host_name) VALUES (%s, %s) ON CONFLICT DO NOTHING", (host_id, f"Host_{host_id}"))
+            cur.execute("SELECT district_id FROM districts WHERE district_name = %s", (district,))
+            district_id = cur.fetchone()[0]
             cur.execute(
-                "INSERT INTO neighborhoods (neighbourhood_name, neighbourhood_group) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                (neighborhood, district)
+                "INSERT INTO neighborhoods (neighbourhood_name, district_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (neighborhood, district_id)
             )
-            cur.execute("SELECT neighborhood_id FROM neighborhoods WHERE neighbourhood_name = %s AND neighbourhood_group = %s", (neighborhood, district))
-            n_id = cur.fetchone()[0]
+            cur.execute("SELECT neighborhood_id, district_id FROM neighborhoods WHERE neighbourhood_name = %s", (neighborhood,))
+            n_id, real_district_id = cur.fetchone()
+            if real_district_id != district_id:
+                raise ValueError("Этот район относится к другому округу")
 
             cur.execute("SELECT type_id FROM property_types WHERE type_name = %s", (room_type,))
             t_id = cur.fetchone()[0]

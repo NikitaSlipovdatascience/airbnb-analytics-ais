@@ -38,22 +38,31 @@ def run_etl():
 
     print("3. Заполняем справочники (Hosts, Neighborhoods, PropertyTypes, Amenities)...")
     # Hosts
-    hosts_df = df[["host_id", "host_name", "calculated_host_listings_count"]].drop_duplicates(subset=["host_id"])
+    hosts_df = df[["host_id", "host_name"]].drop_duplicates(subset=["host_id"])
     execute_values(
         cur,
-        "INSERT INTO hosts (host_id, host_name, calculated_listings_count) VALUES %s ON CONFLICT DO NOTHING",
+        "INSERT INTO hosts (host_id, host_name) VALUES %s ON CONFLICT DO NOTHING",
         list(hosts_df.itertuples(index=False, name=None))
     )
 
-    # Neighborhoods
-    neigh_df = df[["neighbourhood", "neighbourhood_group"]].drop_duplicates()
+    # Districts
     execute_values(
         cur,
-        "INSERT INTO neighborhoods (neighbourhood_name, neighbourhood_group) VALUES %s ON CONFLICT DO NOTHING",
-        list(neigh_df.itertuples(index=False, name=None))
+        "INSERT INTO districts (district_name) VALUES %s",
+        [(d,) for d in df["neighbourhood_group"].unique()]
     )
-    cur.execute("SELECT neighbourhood_name, neighbourhood_group, neighborhood_id FROM neighborhoods")
-    neigh_map = {(r[0], r[1]): r[2] for r in cur.fetchall()}
+    cur.execute("SELECT district_name, district_id FROM districts")
+    district_map = {r[0]: r[1] for r in cur.fetchall()}
+
+    # Neighborhoods
+    neigh_df = df[["neighbourhood", "neighbourhood_group"]].drop_duplicates(subset=["neighbourhood"])
+    execute_values(
+        cur,
+        "INSERT INTO neighborhoods (neighbourhood_name, district_id) VALUES %s",
+        [(row.neighbourhood, district_map[row.neighbourhood_group]) for row in neigh_df.itertuples()]
+    )
+    cur.execute("SELECT neighbourhood_name, neighborhood_id FROM neighborhoods")
+    neigh_map = {r[0]: r[1] for r in cur.fetchall()}
 
     # PropertyTypes
     types_list = [(t,) for t in df["room_type"].unique()]
@@ -74,7 +83,7 @@ def run_etl():
     print("4. Загружаем объекты недвижимости (Listings) и связи M:N...")
     listings_records = []
     for row in df.itertuples():
-        n_id = neigh_map[(row.neighbourhood, row.neighbourhood_group)]
+        n_id = neigh_map[row.neighbourhood]
         t_id = type_map[row.room_type]
         last_rev = None if pd.isna(row.last_review) else row.last_review
         listings_records.append((

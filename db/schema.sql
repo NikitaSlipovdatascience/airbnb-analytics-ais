@@ -6,20 +6,24 @@ DROP TABLE IF EXISTS listings CASCADE;
 DROP TABLE IF EXISTS guests CASCADE;
 DROP TABLE IF EXISTS property_types CASCADE;
 DROP TABLE IF EXISTS neighborhoods CASCADE;
+DROP TABLE IF EXISTS districts CASCADE;
 DROP TABLE IF EXISTS hosts CASCADE;
 
 CREATE TABLE hosts (
     host_id BIGINT PRIMARY KEY,
     host_name VARCHAR(150) NOT NULL,
-    calculated_listings_count INT DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE districts (
+    district_id SERIAL PRIMARY KEY,
+    district_name VARCHAR(100) UNIQUE NOT NULL
 );
 
 CREATE TABLE neighborhoods (
     neighborhood_id SERIAL PRIMARY KEY,
-    neighbourhood_name VARCHAR(100) NOT NULL,
-    neighbourhood_group VARCHAR(100) NOT NULL,
-    UNIQUE(neighbourhood_name, neighbourhood_group)
+    neighbourhood_name VARCHAR(100) UNIQUE NOT NULL,
+    district_id INT NOT NULL REFERENCES districts(district_id)
 );
 
 CREATE TABLE property_types (
